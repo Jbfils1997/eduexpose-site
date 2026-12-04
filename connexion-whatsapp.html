@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>EduExposé – Connexion du numéro d'assistance</title><link rel="stylesheet" href="_style.css">
+<style>
+  button{font:inherit;padding:.8em 1.4em;border:0;border-radius:8px;background:#1877f2;color:#fff;cursor:pointer}
+  button[disabled]{opacity:.5;cursor:default}
+  #etat{white-space:pre-wrap;background:#f4f6fb;border-radius:8px;padding:1em;margin-top:1em}
+</style></head><body>
+<h1>Connexion du numéro d'assistance WhatsApp</h1>
+<p>Page réservée à l'administrateur d'EduExposé. Elle relie le numéro de l'appli <b>WhatsApp Business</b>
+à l'assistant automatique, tout en gardant l'appli utilisable sur le téléphone.</p>
+<ol>
+  <li>Clique sur le bouton et connecte-toi avec le compte Facebook administrateur.</li>
+  <li>Choisis le portefeuille <b>JB Ebooks</b>, puis <b>« Connecter votre appli WhatsApp Business existante »</b>.</li>
+  <li>Entre le numéro, puis scanne le QR code avec WhatsApp Business sur le téléphone et accepte de partager l'historique.</li>
+</ol>
+<button id="go" disabled>Connecter WhatsApp Business</button>
+<div id="etat">Chargement…</div>
+<script>
+const APP_ID = "4613189675591049";
+const CONFIG_ID = "1019027983960613";
+const ONBOARD = "https://mrbelvyafyzruimcwiuh.supabase.co/functions/v1/wa-onboard";
+const etat = document.getElementById("etat");
+const btn = document.getElementById("go");
+let code = null, info = null, envoye = false;
+const log = (t) => { etat.textContent += "\n" + t; };
+
+window.addEventListener("message", (ev) => {
+  if (!/facebook\.com$/.test(new URL(ev.origin).hostname)) return;
+  let d; try { d = JSON.parse(ev.data); } catch { return; }
+  if (d.type !== "WA_EMBEDDED_SIGNUP") return;
+  if (d.event === "CANCEL") { log("Annulé à l'étape : " + (d.data && d.data.current_step || "?")); return; }
+  if (d.data && d.data.waba_id && d.data.phone_number_id) {
+    info = { waba_id: d.data.waba_id, phone_number_id: d.data.phone_number_id };
+    log("Compte WhatsApp " + info.waba_id + ", numéro " + info.phone_number_id + " (" + d.event + ")");
+    finir();
+  }
+});
+
+async function finir() {
+  if (envoye || !code || !info) return;
+  envoye = true;
+  log("Branchement de l'assistant…");
+  try {
+    const r = await fetch(ONBOARD, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, ...info }) });
+    const j = await r.json();
+    if (j.ok) log("✅ Terminé : " + j.number + " (" + j.name + ")\n- " + j.steps.join("\n- "));
+    else log("❌ " + j.error + (j.steps ? "\n- " + j.steps.join("\n- ") : ""));
+  } catch (e) { log("❌ " + e); envoye = false; }
+}
+
+window.fbAsyncInit = function () {
+  FB.init({ appId: APP_ID, autoLogAppEvents: true, xfbml: false, version: "v23.0" });
+  etat.textContent = "Prêt.";
+  btn.disabled = false;
+};
+btn.onclick = () => {
+  etat.textContent = "Fenêtre Meta ouverte…";
+  FB.login((res) => {
+    if (res.authResponse && res.authResponse.code) { code = res.authResponse.code; log("Autorisation reçue."); finir(); }
+    else log("Pas d'autorisation (fenêtre fermée ?)");
+  }, {
+    config_id: CONFIG_ID,
+    response_type: "code",
+    override_default_response_type: true,
+    extras: { setup: {}, featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" }
+  });
+};
+</script>
+<script async defer crossorigin="anonymous" src="https://connect.facebook.net/fr_FR/sdk.js"></script>
+</body></html>
